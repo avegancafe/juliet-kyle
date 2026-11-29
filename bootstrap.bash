@@ -5,6 +5,7 @@ extension-setup() {
   setup-kyle-hey
   setup-kyle-plugin-skills
   setup-kyle-sol
+  setup-kyle-sol-fork
   setup-kyle-flipper-udev
   setup-kyle-zen-profile
   setup-kyle-1password-browsers
@@ -163,7 +164,7 @@ setup-kyle-plugin-skills() {
   fi
 }
 
-# Sol (ospfranco/sol) is installed by the Brewfile cask. Its portable settings
+# Sol is installed by setup-kyle-sol-fork below. Its portable settings
 # live in ~/.config/sol/config.json (runtime state is in state.json beside it),
 # but Sol rewrites config.json atomically on every settings change, which would
 # replace a stow symlink — so this step merges a tracked seed into it instead.
@@ -200,6 +201,165 @@ setup-kyle-sol() {
   fi
   printf '%s\n' "$out" > "$dir/config.json"
   notice "Updated Sol settings"
+}
+
+# Sol: Kyle's fork (avegancafe/sol, which adds theme support) built from source
+# on the Macs kyle-sol-fork-host picks (named juliet or noelle, or containing
+# kyle, ignoring case); any other Mac gets the upstream `sol` cask. Lives here
+# rather than in Juliet until the fork publishes prebuilt releases from CI
+# (juliet-7hh.4). Converges on the built commit: a rerun fast-forwards a clean
+# main checkout and rebuilds only when HEAD moved past KYLE_SOL_STAMP.
+#
+# Building needs full Xcode, used through DEVELOPER_DIR so the system-wide
+# xcode-select choice is left alone. The build is ad-hoc signed (no Developer
+# ID), so macOS asks for Sol's Accessibility/Calendar access again after each
+# rebuild.
+KYLE_SOL_DIR="$HOME/workspace/sol"
+KYLE_SOL_REPO="avegancafe/sol"
+KYLE_SOL_BUNDLE_ID="com.ospfranco.sol"
+KYLE_SOL_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/juliet/sol-fork-commit"
+KYLE_SOL_XCODE="/Applications/Xcode.app"
+
+# Pass a name to test it instead of this Mac's. bash 3.2-safe (no ${x,,}).
+kyle-sol-fork-host() {
+  local name=${1:-$(scutil --get ComputerName 2> /dev/null)}
+  name=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
+  case "$name" in
+    juliet | noelle | *kyle*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The fork's mise.toml carries a postinstall hook that reruns the whole pod
+# setup (and deletes Podfile.lock) whenever mise installs a tool, so only its
+# [tools] table is used, from a scratch config, to put bun and ruby on PATH.
+kyle-sol-toolchain-env() {
+  local cfg
+  cfg=$(mktemp -d) || return 1
+  sed -n '/^\[tools\]/,/^\[/{/^\[tools\]/p;/^\[/!p;}' "$KYLE_SOL_DIR/mise.toml" > "$cfg/mise.toml"
+  mise trust -q "$cfg/mise.toml" \
+    && mise install -q -C "$cfg" \
+    && mise env -C "$cfg" -s bash
+  local rc=$?
+  rm -rf "$cfg"
+  return $rc
+}
+
+# Turns the checkout into an app bundle; the caller sends output to a log.
+kyle-sol-build() {
+  local env
+  env=$(kyle-sol-toolchain-env) || return 1
+  eval "$env"
+  export DEVELOPER_DIR="$KYLE_SOL_XCODE/Contents/Developer"
+  cd "$KYLE_SOL_DIR" || return 1
+  bun install --frozen-lockfile \
+    && bundle install \
+    && (cd macos && bundle exec pod install) \
+    && xcodebuild -workspace macos/sol.xcworkspace -scheme release \
+      -configuration Release -derivedDataPath "$KYLE_SOL_DIR/build/juliet" \
+      CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+      build
+}
+
+setup-kyle-sol-fork() {
+  is-macos || return 0
+
+  if ! kyle-sol-fork-host; then
+    if brew list --cask sol &> /dev/null; then
+      skip "Sol (upstream cask installed)"
+    else
+      spin "Installing Sol..." brew install -q --cask sol \
+        || bootstrap_error "Failed to install Sol" "Retry manually: brew install --cask sol"
+    fi
+    return
+  fi
+
+  substep "Checking Sol fork..."
+  if [[ ! -d "$KYLE_SOL_DIR/.git" ]]; then
+    # HTTPS: on a fresh Mac this runs before GitHub SSH keys may work. The
+    # remotes are switched to SSH right after.
+    spin "Cloning $KYLE_SOL_REPO..." git clone -q "https://github.com/$KYLE_SOL_REPO.git" "$KYLE_SOL_DIR" || {
+      bootstrap_error "Failed to clone $KYLE_SOL_REPO" \
+        "Retry manually: git clone git@github.com:$KYLE_SOL_REPO.git $KYLE_SOL_DIR"
+      return
+    }
+    git -C "$KYLE_SOL_DIR" remote set-url origin "git@github.com:$KYLE_SOL_REPO.git"
+    git -C "$KYLE_SOL_DIR" remote add upstream git@github.com:ospfranco/sol.git
+  fi
+
+  # Fast-forward only a clean main: a branch or local edits are work in
+  # progress, and that checkout is what gets built.
+  if [[ "$(git -C "$KYLE_SOL_DIR" symbolic-ref -q --short HEAD)" == main ]] \
+    && [[ -z "$(git -C "$KYLE_SOL_DIR" status --porcelain)" ]]; then
+    if ! git -C "$KYLE_SOL_DIR" fetch -q "https://github.com/$KYLE_SOL_REPO.git" main \
+      || ! git -C "$KYLE_SOL_DIR" merge -q --ff-only FETCH_HEAD; then
+      warn "Couldn't fast-forward $KYLE_SOL_DIR to $KYLE_SOL_REPO main; building it as is."
+    fi
+  else
+    notice "$KYLE_SOL_DIR isn't a clean main checkout; building it as is."
+  fi
+
+  local head
+  head=$(git -C "$KYLE_SOL_DIR" rev-parse HEAD)
+  if [[ -d /Applications/Sol.app && "$(cat "$KYLE_SOL_STAMP" 2> /dev/null)" == "$head" ]]; then
+    skip "Sol fork (already built at ${head:0:7})"
+    return
+  fi
+
+  if [[ ! -d "$KYLE_SOL_XCODE" ]]; then
+    bootstrap_error "Xcode isn't installed, so the Sol fork can't be built" \
+      "Install Xcode from the App Store and open it once" \
+      "Then rerun: juliet-bootstrap --enable=extension"
+    return
+  fi
+  if ! command -v mise &> /dev/null; then
+    bootstrap_error "mise isn't installed, so the Sol fork can't be built" \
+      "It's in juliet-kyle's Brewfile: rerun juliet-bootstrap --enable=packages,extension"
+    return
+  fi
+  local xcb="$KYLE_SOL_XCODE/Contents/Developer/usr/bin/xcodebuild"
+  if ! "$xcb" -license check &> /dev/null; then
+    substep "Accepting the Xcode license..."
+    if ! sudo "$xcb" -license accept || ! sudo "$xcb" -runFirstLaunch; then
+      bootstrap_error "Failed to accept the Xcode license" \
+        "Open Xcode once and accept it, then rerun: juliet-bootstrap --enable=extension"
+      return
+    fi
+  fi
+
+  local log="${TMPDIR:-/tmp}/juliet-sol-build.log"
+  if ! spin "Building Sol ${head:0:7} (several minutes)..." bash -c \
+    "$(declare -f kyle-sol-toolchain-env kyle-sol-build); $(declare -p KYLE_SOL_DIR KYLE_SOL_XCODE); kyle-sol-build > '$log' 2>&1"; then
+    bootstrap_error "Failed to build the Sol fork" "Build log: $log" \
+      "Then rerun: juliet-bootstrap --enable=extension"
+    return
+  fi
+
+  local app
+  app=$(find "$KYLE_SOL_DIR/build/juliet/Build/Products/Release" -maxdepth 1 -name '*.app' | head -1)
+  if [[ -z "$app" ]]; then
+    bootstrap_error "The Sol build produced no app" "Build log: $log"
+    return
+  fi
+
+  # The upstream cask and Sparkle would both replace the fork with upstream.
+  if brew list --cask sol &> /dev/null; then
+    substep "Removing the upstream sol cask..."
+    brew uninstall -q --cask sol \
+      || warn "Couldn't uninstall the sol cask; run: brew uninstall --cask sol"
+  fi
+  defaults write "$KYLE_SOL_BUNDLE_ID" SUEnableAutomaticChecks -bool false
+  defaults write "$KYLE_SOL_BUNDLE_ID" SUAutomaticallyUpdate -bool false
+
+  substep "Installing Sol ${head:0:7}..."
+  osascript -e "tell application id \"$KYLE_SOL_BUNDLE_ID\" to quit" &> /dev/null
+  if ! { rm -rf /Applications/Sol.app && ditto "$app" /Applications/Sol.app; }; then
+    bootstrap_error "Failed to install Sol into /Applications" \
+      "Copy it manually: ditto '$app' /Applications/Sol.app"
+    return
+  fi
+  mkdir -p "$(dirname "$KYLE_SOL_STAMP")" && printf '%s\n' "$head" > "$KYLE_SOL_STAMP"
+  open -g /Applications/Sol.app
 }
 
 # Flipper Zero serial access for ufbt / qFlipper (Fedora). /dev/ttyACM* is
