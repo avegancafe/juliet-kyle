@@ -6,7 +6,7 @@ brew "cmatrix"
 brew "emacs"
 brew "gource"
 brew "irssi"
-brew "mise" # bun + ruby for building the Sol fork (setup-kyle-sol-fork)
+brew "mise" # bun + ruby for working on the Sol fork in ~/workspace/sol
 
 cask "basecamp/tap/hey"
 cask "chatgpt"
