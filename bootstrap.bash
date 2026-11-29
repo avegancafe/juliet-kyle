@@ -237,9 +237,15 @@ kyle-sol-toolchain-env() {
   local cfg
   cfg=$(mktemp -d) || return 1
   sed -n '/^\[tools\]/,/^\[/{/^\[tools\]/p;/^\[/!p;}' "$KYLE_SOL_DIR/mise.toml" > "$cfg/mise.toml"
+  # Print the tools' bin dirs as a PATH prefix rather than `mise env`, which
+  # appends them after Homebrew's: a stray brew cocoapods (`pod` on Ruby 4)
+  # would then shadow the bundle's pod.
+  local bins
   mise trust -q "$cfg/mise.toml" \
     && mise install -q -C "$cfg" \
-    && mise env -C "$cfg" -s bash
+    && bins=$(mise bin-paths -C "$cfg" | paste -sd: -) \
+    && [[ -n "$bins" ]] \
+    && printf 'export PATH=%q:"$PATH"\n' "$bins"
   local rc=$?
   rm -rf "$cfg"
   return $rc
@@ -251,7 +257,13 @@ kyle-sol-build() {
   env=$(kyle-sol-toolchain-env) || return 1
   eval "$env"
   export DEVELOPER_DIR="$KYLE_SOL_XCODE/Contents/Developer"
+  # The bundle phase uploads source maps to upstream's Sentry org, which needs
+  # its credentials; a local build has none.
+  export SENTRY_DISABLE_AUTO_UPLOAD=true
   cd "$KYLE_SOL_DIR" || return 1
+  # src/env.ts is gitignored upstream and only holds their Sentry DSN. An empty
+  # one keeps Sentry off, so the fork reports nothing to upstream.
+  [[ -f src/env.ts ]] || printf "export const SentryDSN = ''\n" > src/env.ts
   bun install --frozen-lockfile \
     && bundle install \
     && (cd macos && bundle exec pod install) \
