@@ -170,9 +170,10 @@ setup-kyle-plugin-skills() {
 # but Sol rewrites config.json atomically on every settings change, which would
 # replace a stow symlink — so this step merges a tracked seed into it instead.
 # The seed's shortcuts map is complete, because Sol uses it in place of its
-# defaults rather than on top of them. Its `theme` (Bamboo, forced dark) is
-# read only by the fork; upstream Sol ignores and keeps it. The merge is
-# shallow, so the seed's theme replaces any local one. Sol reads config.json
+# defaults rather than on top of them. Its `theme` ("bamboo", a preset in the
+# fork; upstream Sol ignores and keeps it) is only a default: a preset name
+# already there, picked in Sol's Settings > Theme (including "system"), wins.
+# A theme object is replaced, since only an older seed wrote one. Sol reads config.json
 # only at launch and rewrites it while running, so when the merge would change
 # something and Sol is running, the step quits Sol, merges against its final
 # save, and relaunches it. It runs after setup-kyle-sol-fork so it merges against
@@ -228,8 +229,11 @@ setup-kyle-sol() {
 }
 
 # Prints config.json with the seed merged in (shallow), or reports and fails.
+# A theme preset name already in config.json (picked in Sol) is kept.
 kyle-sol-merge() {
-  if ! jq --slurpfile seed "$2" '. + $seed[0]' "$1"; then
+  if ! jq --slurpfile seed "$2" \
+    '(.theme | if type == "string" then . else null end) as $picked
+     | . + $seed[0] | if $picked then .theme = $picked else . end' "$1"; then
     bootstrap_error "Failed to update Sol settings" "Check $1 is valid JSON, then re-run juliet-bootstrap --enable=extension"
     return 1
   fi
