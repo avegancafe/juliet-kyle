@@ -1,4 +1,5 @@
 # Kyle's personal macOS apps, appended to Juliet's Brewfile.
+tap "avegancafe/tap", trusted: true # Kyle's own tap: claude-orb
 tap "basecamp/tap"
 tap "vorssaint/tap"
 
@@ -8,6 +9,7 @@ brew "gource"
 brew "irssi"
 brew "mise" # bun + ruby for working on the Sol fork in ~/workspace/sol
 
+cask "avegancafe/tap/claude-orb"
 cask "basecamp/tap/hey"
 cask "chatgpt"
 cask "crest-browser"

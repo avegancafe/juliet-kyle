@@ -71,7 +71,8 @@
     "typesafe@j2-claude-plugins": true,
     "diagram-design@j2-claude-plugins": true,
     "compliance@j2-claude-plugins": true,
-    "sentry@claude-plugins-official": true
+    "sentry@claude-plugins-official": true,
+    "orb-hook@orb": true
   },
   "extraKnownMarketplaces": {
     "avegancafe-marketplace": {
@@ -87,6 +88,27 @@
         "repo": "j2-health/claude-plugins"
       },
       "autoUpdate": true
+    },
+    "orb": {
+      "source": {
+        "source": "github",
+        "repo": "avegancafe/claude-orb"
+      },
+      "autoUpdate": true
     }
+  },
+  "autoMemoryEnabled": false,
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"$HOME/workspace\"; case \"$PWD\" in \"$d\"|\"$d\"/*) command -v bd >/dev/null 2>&1 && [ \"$(bd where 2>/dev/null | head -1)\" != \"$d/.beads\" ] && bd -C \"$d\" prime --memories-only --hook-json 2>/dev/null;; esac; exit 0"
+          }
+        ]
+      }
+    ]
   }
 }
