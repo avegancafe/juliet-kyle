@@ -169,7 +169,9 @@ setup-kyle-plugin-skills() {
 # but Sol rewrites config.json atomically on every settings change, which would
 # replace a stow symlink — so this step merges a tracked seed into it instead.
 # The seed's shortcuts map is complete, because Sol uses it in place of its
-# defaults rather than on top of them. Sol overwrites config.json while it
+# defaults rather than on top of them. Its `theme` (Bamboo, forced dark) is
+# read only by the fork; upstream Sol ignores and keeps it. The merge is
+# shallow, so the seed's theme replaces any local one. Sol overwrites config.json while it
 # runs, so the step skips until it's quit. SOL_CONFIG_DIR overrides the dir
 # (for testing against a copy).
 setup-kyle-sol() {

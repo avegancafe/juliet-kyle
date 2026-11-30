@@ -1,6 +1,26 @@
 {
   "globalShortcut": "command",
   "hyperKeyEnabled": false,
+  "theme": {
+    "appearance": "dark",
+    "accent": "#8fb573",
+    "background": "#252623",
+    "foreground": "#f1e9d2",
+    "border": "#f1e9d21a",
+    "neutral": {
+      "50": "#faf6ea",
+      "100": "#f6f0de",
+      "200": "#f1e9d2",
+      "300": "#d6cfba",
+      "400": "#b8b3a0",
+      "500": "#878478",
+      "600": "#5b5e5a",
+      "700": "#3a3d37",
+      "800": "#2f312c",
+      "900": "#252623",
+      "950": "#1c1e1b"
+    }
+  },
   "shortcuts": {
     "resize_fullscreen": "command+control+up",
     "resize_left_half": "command+control+left",
