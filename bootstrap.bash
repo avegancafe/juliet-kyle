@@ -4,8 +4,8 @@
 extension-setup() {
   setup-kyle-hey
   setup-kyle-plugin-skills
-  setup-kyle-sol
   setup-kyle-sol-fork
+  setup-kyle-sol
   setup-kyle-flipper-udev
   setup-kyle-zen-profile
   setup-kyle-1password-browsers
@@ -171,9 +171,12 @@ setup-kyle-plugin-skills() {
 # The seed's shortcuts map is complete, because Sol uses it in place of its
 # defaults rather than on top of them. Its `theme` (Bamboo, forced dark) is
 # read only by the fork; upstream Sol ignores and keeps it. The merge is
-# shallow, so the seed's theme replaces any local one. Sol overwrites config.json while it
-# runs, so the step skips until it's quit. SOL_CONFIG_DIR overrides the dir
-# (for testing against a copy).
+# shallow, so the seed's theme replaces any local one. Sol reads config.json
+# only at launch and rewrites it while running, so when the merge would change
+# something and Sol is running, the step quits Sol, merges against its final
+# save, and relaunches it. It runs after setup-kyle-sol-fork so it merges against
+# the installed app. SOL_CONFIG_DIR overrides the dir (for testing against a
+# copy; it also skips the quit/relaunch).
 setup-kyle-sol() {
   if ! is-macos; then
     return
@@ -184,25 +187,51 @@ setup-kyle-sol() {
     warn "jq not found — skipping Sol settings."
     return
   fi
-  if pgrep -x sol > /dev/null 2>&1; then
-    skip "Sol settings (Sol is running; quit it and run juliet-bootstrap --enable=extension)"
-    return
-  fi
 
-  substep "Configuring Sol..."
   mkdir -p "$dir"
   [[ -f "$dir/config.json" ]] || echo '{}' > "$dir/config.json"
   local out
-  if ! out=$(jq --slurpfile seed "$seed" '. + $seed[0]' "$dir/config.json"); then
-    bootstrap_error "Failed to update Sol settings" "Check $dir/config.json is valid JSON, then re-run juliet-bootstrap --enable=extension"
+  if ! out=$(kyle-sol-merge "$dir/config.json" "$seed"); then
     return
   fi
   if [[ "$out" == "$(jq . "$dir/config.json")" ]]; then
     skip "Sol settings (up to date)"
     return
   fi
+
+  substep "Configuring Sol..."
+  local relaunch=0
+  if [[ -z "${SOL_CONFIG_DIR:-}" ]] && pgrep -x sol > /dev/null 2>&1; then
+    osascript -e "tell application id \"$KYLE_SOL_BUNDLE_ID\" to quit" &> /dev/null
+    local _
+    for _ in $(seq 1 20); do
+      pgrep -x sol > /dev/null 2>&1 || break
+      sleep 0.5
+    done
+    if pgrep -x sol > /dev/null 2>&1; then
+      warn "Sol didn't quit — skipping Sol settings; quit it and run juliet-bootstrap --enable=extension"
+      return
+    fi
+    relaunch=1
+    # Re-merge against whatever Sol saved on its way out.
+    if ! out=$(kyle-sol-merge "$dir/config.json" "$seed"); then
+      open -g /Applications/Sol.app
+      return
+    fi
+  fi
   printf '%s\n' "$out" > "$dir/config.json"
   notice "Updated Sol settings"
+  if ((relaunch)); then
+    open -g /Applications/Sol.app
+  fi
+}
+
+# Prints config.json with the seed merged in (shallow), or reports and fails.
+kyle-sol-merge() {
+  if ! jq --slurpfile seed "$2" '. + $seed[0]' "$1"; then
+    bootstrap_error "Failed to update Sol settings" "Check $1 is valid JSON, then re-run juliet-bootstrap --enable=extension"
+    return 1
+  fi
 }
 
 # Sol: Kyle's fork (avegancafe/sol, which adds theme support) on the Macs
