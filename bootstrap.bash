@@ -236,23 +236,26 @@ kyle-sol-merge() {
 
 # Sol: Kyle's fork (avegancafe/sol, which adds theme support) on the Macs
 # kyle-sol-fork-host picks (named juliet or noelle, or containing kyle,
-# ignoring case); any other Mac gets the upstream `sol` cask. The fork's
-# fork-release workflow builds it on GitHub Actions and publishes Sol.zip as
-# the latest release, and this step installs that. It converges on the release
+# ignoring case); any other Mac gets the upstream `sol` cask. Each fork release
+# is built and published by hand on a Mac (scripts/fork-release-local.sh in
+# the fork; GitHub's macOS runners don't pick up its jobs), as Sol.zip on the
+# latest release, and this step installs that. It converges on the release
 # tag: a rerun skips while KYLE_SOL_STAMP matches the latest tag and the
 # installed app is the fork's. Stays here rather than in Juliet while the fork
 # is Kyle's taste (juliet-7hh.4).
 #
-# The release is signed in CI with a self-signed certificate (no Developer ID,
-# not notarized). Its designated requirement is the bundle id plus that
+# The release is built and signed by hand (avegancafe/sol
+# scripts/fork-release-local.sh) with a self-signed certificate (no Developer
+# ID, not notarized). Its designated requirement is the bundle id plus that
 # certificate's leaf hash, so Sol's Accessibility/Calendar grants survive
 # updates. Older releases were ad-hoc, whose identity is the code hash, so the
 # first certificate-signed install needs those grants re-added once in
 # System Settings > Privacy & Security.
 KYLE_SOL_REPO="avegancafe/sol"
 KYLE_SOL_BUNDLE_ID="com.ospfranco.sol"
-# SHA-1 of the fork's signing certificate (avegancafe/sol secret SOL_SIGN_P12).
-KYLE_SOL_CERT_SHA1="7E37FBCFE68582FF7C2B2998104EF6111C464DB9"
+# CN of the fork's signing certificate (avegancafe/sol: AGENTS.md,
+# scripts/fork-release-local.sh setup-cert).
+KYLE_SOL_CERT_CN="Sol Fork Signing (avegancafe)"
 KYLE_SOL_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/juliet/sol-fork-release"
 
 # Pass a name to test it instead of this Mac's. bash 3.2-safe (no ${x,,}).
@@ -275,10 +278,12 @@ kyle-sol-latest-tag() {
 # True when the app at $1 is the fork rather than upstream's Developer ID build:
 # signed with the fork's self-signed certificate (releases since that change),
 # or ad-hoc (older releases). The certificate is untrusted, so codesign -dv
-# prints no Authority; match its leaf hash with a requirement instead.
+# prints no Authority; match its CN with a requirement instead. Matching the
+# CN rather than the hash survives a certificate rotation; this only decides
+# whether to reinstall, and the download itself is checked against its sha256.
 kyle-sol-is-fork() {
   [[ -d "$1" ]] || return 1
-  codesign --verify -R="certificate leaf = H\"$KYLE_SOL_CERT_SHA1\"" "$1" 2> /dev/null \
+  codesign --verify -R="certificate leaf[subject.CN] = \"$KYLE_SOL_CERT_CN\"" "$1" 2> /dev/null \
     || codesign -dv "$1" 2>&1 | grep -q '^Signature=adhoc'
 }
 
