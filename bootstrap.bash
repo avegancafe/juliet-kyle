@@ -14,6 +14,7 @@ extension-setup() {
   setup-kyle-crash-purge
   setup-kyle-duet-webapp
   setup-kyle-rex-keep-claude-rc
+  setup-kyle-orb
 }
 
 # The HEY CLI ships an agent skill, and the skill is the reason this step
@@ -678,4 +679,61 @@ setup-kyle-rex-keep-claude-rc() {
   printf '%s\n' "$wanted" > "$plist"
   launchctl bootstrap "$domain" "$plist" \
     || bootstrap_error "Failed to load $label" "Try: launchctl bootstrap $domain $plist"
+}
+
+# Claude Orb (the avegancafe/tap/claude-orb cask in this Brewfile) only shows
+# sessions once its orb-hook plugin feeds it Claude Code events. claude/settings.json
+# declares the `orb` marketplace (GitHub avegancafe/claude-orb) and enables
+# orb-hook@orb, but extraKnownMarketplaces never re-points a marketplace name
+# that's already registered, and Claude Code doesn't install a plugin until it's
+# opened. So this step makes the real registration match: it (re)adds `orb` from
+# GitHub when it's missing or comes from somewhere else (a local dev checkout,
+# say; re-link one afterwards with `claude plugin marketplace remove orb &&
+# claude plugin marketplace add ~/workspace/claude-orb`, until the next run),
+# then installs orb-hook@orb. Enabling is left to the generated settings.
+# macOS only, like the app.
+setup-kyle-orb() {
+  is-macos || return 0
+
+  if ! command -v claude > /dev/null 2>&1 || ! command -v jq > /dev/null 2>&1; then
+    warn "claude or jq not found — skipping the Claude Orb hook plugin."
+    return
+  fi
+
+  local repo=avegancafe/claude-orb plugin=orb-hook@orb
+  local market plugins changed=0
+  market=$(claude plugin marketplace list --json 2>/dev/null | jq -c '.[] | select(.name == "orb")')
+
+  if [[ -n "$market" && "$(jq -r '"\(.source):\(.repo // .path // .url // "")"' <<< "$market")" != "github:$repo" ]]; then
+    warn "Claude Orb's 'orb' marketplace comes from $(jq -r '.path // .url // .repo // .source' <<< "$market"); re-pointing it at GitHub $repo."
+    spin "Removing the old orb marketplace..." claude plugin marketplace remove orb \
+      || { bootstrap_error "Failed to remove the orb marketplace" "Run: claude plugin marketplace remove orb && claude plugin marketplace add $repo"; return; }
+    market=""
+  fi
+  if [[ -z "$market" ]]; then
+    spin "Adding the orb marketplace..." claude plugin marketplace add "$repo" \
+      || { bootstrap_error "Failed to add the orb marketplace" "Run: claude plugin marketplace add $repo"; return; }
+    changed=1
+    # `marketplace add` rewrites the entry in ~/.claude/settings.json without
+    # the layer's autoUpdate, which the next bootstrap flags as a hand edit.
+    # Put it back so the file matches what Juliet generated.
+    local settings="$HOME/.claude/settings.json" tmp
+    if [[ -f "$settings" && ! -L "$settings" ]] \
+      && jq -e '.extraKnownMarketplaces.orb and (.extraKnownMarketplaces.orb.autoUpdate != true)' "$settings" > /dev/null; then
+      tmp=$(mktemp) && jq '.extraKnownMarketplaces.orb.autoUpdate = true' "$settings" > "$tmp" && mv "$tmp" "$settings"
+    fi
+  fi
+
+  plugins=$(claude plugin list --json 2>/dev/null)
+  if ! jq -e --arg p "$plugin" 'any(.[]; .id == $p and (.readFromFolder // "") == "")' <<< "$plugins" > /dev/null; then
+    spin "Installing $plugin..." claude plugin install "$plugin" \
+      || { bootstrap_error "Failed to install $plugin" "Run: claude plugin install $plugin"; return; }
+    changed=1
+  fi
+
+  if ((changed)); then
+    notice "Claude Orb hook plugin installed from GitHub (restart Claude Code sessions to load it)"
+  else
+    skip "Claude Orb hook plugin (up to date)"
+  fi
 }
