@@ -54,7 +54,7 @@
   "enabledPlugins": {
     "kitchen-brigade@avegancafe-marketplace": true,
     "beadwork@avegancafe-marketplace": true,
-    "avegancafe@avegancafe-marketplace": true,
+    "avegancafe@avegancafe-private-marketplace": true,
     "session-management@avegancafe-marketplace": true,
     "j2-presentations@j2-claude-plugins": true,
     "python-lsp@j2-claude-plugins": true,
@@ -79,6 +79,13 @@
       "source": {
         "source": "git",
         "url": "https://github.com/avegancafe/avegancafe-marketplace.git"
+      },
+      "autoUpdate": true
+    },
+    "avegancafe-private-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "avegancafe/avegancafe-private-marketplace"
       },
       "autoUpdate": true
     },

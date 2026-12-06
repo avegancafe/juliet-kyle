@@ -90,9 +90,15 @@ setup-kyle-hey() {
       "Run manually: hey skill install"
 }
 
-# The avegancafe-marketplace plugins (enabled in claude/settings.json) ship
-# skills that only Claude Code sees: it loads them from the plugin cache, which
-# other harnesses (Raycast AI, opencode, Codex) never look in. This step links
+# True when a link target is inside either avegancafe marketplace's plugin cache.
+_kyle_plugin_link_ours() {
+  [[ $1 == "$2/avegancafe-marketplace/"* || $1 == "$2/avegancafe-private-marketplace/"* ]]
+}
+
+# The avegancafe-marketplace and avegancafe-private-marketplace plugins
+# (enabled in claude/settings.json) ship skills that only Claude Code sees: it
+# loads them from the plugin cache, which other harnesses (Raycast AI, opencode,
+# Codex) never look in. This step links
 # each skill of every enabled, installed avegancafe plugin into
 # ~/.agents/skills, the shared root those harnesses read. Not ~/.claude/skills:
 # Claude Code already loads these as plugin skills (`avegancafe:slurp`), so a
@@ -100,14 +106,14 @@ setup-kyle-hey() {
 #
 # Links point at the installed version's cache dir, so a plugin update leaves
 # them on the old version (still on disk) until the next run re-points them.
-# Only links into the avegancafe cache count as this step's: a real skill
-# folder with the same name is left alone with a warning, and links whose
+# Only links into those two marketplaces' caches count as this step's: a real
+# skill folder with the same name is left alone with a warning, and links whose
 # skill or plugin has gone are removed. Claude Code installs enabled plugins
 # on its first launch, so a fresh machine needs it opened once, then a re-run.
 setup-kyle-plugin-skills() {
   local settings="$HOME/.claude/settings.json"
   local installed="$HOME/.claude/plugins/installed_plugins.json"
-  local cache="$HOME/.claude/plugins/cache/avegancafe-marketplace"
+  local cache_root="$HOME/.claude/plugins/cache"
   local dest="$HOME/.agents/skills"
 
   if ! command -v jq > /dev/null 2>&1; then
@@ -133,7 +139,7 @@ setup-kyle-plugin-skills() {
     done
   done < <(jq -r --slurpfile inst "$installed" '
     (.enabledPlugins // {}) | to_entries[]
-    | select(.value == true and (.key | endswith("@avegancafe-marketplace")))
+    | select(.value == true and (.key | endswith("@avegancafe-marketplace") or endswith("@avegancafe-private-marketplace")))
     | "\(.key)\t\((($inst[0].plugins[.key] // [])[0].installPath) // "")"' "$settings")
 
   mkdir -p "$dest"
@@ -143,7 +149,7 @@ setup-kyle-plugin-skills() {
     link="$dest/$name"
     if [[ -L "$link" && "$(readlink "$link")" == "$target" ]]; then
       continue
-    elif [[ -L "$link" && "$(readlink "$link")" == "$cache/"* ]] || [[ ! -e "$link" && ! -L "$link" ]]; then
+    elif [[ -L "$link" ]] && _kyle_plugin_link_ours "$(readlink "$link")" "$cache_root" || [[ ! -e "$link" && ! -L "$link" ]]; then
       ln -sfn "$target" "$link" && changed=$((changed + 1))
     else
       warn "$link already exists and isn't an avegancafe plugin link — leaving it; remove it to link the plugin's $name skill."
@@ -152,7 +158,7 @@ setup-kyle-plugin-skills() {
 
   # Drop this step's links whose skill is no longer wanted (or no longer exists).
   for link in "$dest"/*; do
-    [[ -L "$link" && "$(readlink "$link")" == "$cache/"* ]] || continue
+    [[ -L "$link" ]] && _kyle_plugin_link_ours "$(readlink "$link")" "$cache_root" || continue
     if ! grep -q "^$(basename "$link")"$'\t' <<< "$wanted"; then
       rm "$link" && changed=$((changed + 1))
     fi
