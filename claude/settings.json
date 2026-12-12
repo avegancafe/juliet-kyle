@@ -55,7 +55,6 @@
     "kitchen-brigade@avegancafe-marketplace": true,
     "beadwork@avegancafe-marketplace": true,
     "avegancafe@avegancafe-private-marketplace": true,
-    "session-management@avegancafe-marketplace": true,
     "j2-presentations@j2-claude-plugins": true,
     "python-lsp@j2-claude-plugins": true,
     "typescript-lsp@j2-claude-plugins": true,
