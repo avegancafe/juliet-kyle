@@ -744,10 +744,17 @@ exec flatpak run $app \"\$@\""
     skip "Steam Flatpak (installed)"
     return
   fi
+  # Through sudo, like Juliet's setup-flatpak on Gentoo: polkit's prompt would
+  # be hidden under the spinner, and over SSH there's no agent to answer it.
   if ! flatpak info "$app" > /dev/null 2>&1; then
-    spin "Installing Steam (Flatpak)..." flatpak install -y flathub "$app" \
+    if ! sudo -v; then
+      bootstrap_error "sudo not authenticated — Steam not installed" \
+        "Re-run: juliet-bootstrap --enable=extension"
+      return
+    fi
+    spin "Installing Steam (Flatpak)..." sudo -n flatpak install -y flathub "$app" \
       || { bootstrap_error "Failed to install the Steam Flatpak" \
-        "Retry manually: flatpak install flathub $app"; return; }
+        "Retry manually: sudo flatpak install flathub $app"; return; }
   fi
   mkdir -p "$(dirname "$shim")" \
     && printf '%s\n' "$wanted" > "$shim" \
