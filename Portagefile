@@ -9,5 +9,11 @@ www-client/zen-bin ~amd64
 
 net-im/discord
 
+# 1Password desktop app (::guru; the ebuild repackages upstream's tarball).
+# Fedora's is installed from 1Password's own RPM, outside the DNFfile. The
+# `op` CLI is Juliet's (app-misc/1password-cli). setup-kyle-1password-group
+# adds you to the onepassword group the ebuild gates integrations on.
+gui-apps/1password ~amd64
+
 # Steam isn't here: setup-kyle-steam-flatpak installs the Flathub build on
 # Gentoo instead of steam-overlay's steam-launcher (see bootstrap.bash for why).

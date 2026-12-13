@@ -13,6 +13,7 @@ extension-setup() {
   setup-kyle-flipper-udev
   setup-kyle-zen-profile
   setup-kyle-1password-browsers
+  setup-kyle-1password-group
   setup-kyle-undms
   setup-kyle-coredump-limits
   setup-kyle-crash-purge
@@ -464,6 +465,34 @@ setup-kyle-1password-browsers() {
     return
   fi
   notice "Restart Zen if its 1Password extension still asks for your password"
+}
+
+# ::guru's 1password ebuild gates browser integration, CLI unlock (`op`
+# through the app) and the SSH agent on the onepassword group: its polkit
+# policy names that group as owner, and 1Password-BrowserSupport is setgid
+# to it. Fedora's RPM writes your user into the policy itself, so this is
+# Gentoo-only. The unlock prompt is polkit auth_self (your own password,
+# through Juliet's polkit agent), not an admin action, so the wheel rule
+# doesn't come into it.
+setup-kyle-1password-group() {
+  is-gentoo || return 0
+  local user
+  user=$(id -un)
+  if ! getent group onepassword > /dev/null; then
+    skip "1Password group (1Password not installed yet)"
+    return
+  fi
+  if id -nG "$user" | tr ' ' '\n' | grep -qx onepassword; then
+    skip "1Password group (already a member)"
+    return
+  fi
+  substep "Adding $user to the onepassword group..."
+  if ! sudo usermod -aG onepassword "$user"; then
+    bootstrap_error "Failed to add $user to the onepassword group" \
+      "Run: sudo usermod -aG onepassword $user"
+    return
+  fi
+  notice "Log out and back in so 1Password's browser integration and CLI unlock see the new group"
 }
 
 # DankMaterialShell (dms) was this machine's niri shell before noctalia, and it
