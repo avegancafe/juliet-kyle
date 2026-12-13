@@ -1,0 +1,13 @@
+# Kyle's personal Gentoo packages, appended to Juliet's Portagefile (the
+# Gentoo twin of this repo's DNFfile). Format: see Juliet's Portagefile.
+
+# zen-bin: upstream's release build, repackaged in ::guru (the DNFfile's
+# sneexy/zen-browser COPR on Fedora). Installs /usr/bin/zen;
+# setup-kyle-zen-desktop adds the zen-browser.desktop mimeapps.list expects.
+repo guru
+www-client/zen-bin ~amd64
+
+net-im/discord
+
+# Steam isn't here: setup-kyle-steam-flatpak installs the Flathub build on
+# Gentoo instead of steam-overlay's steam-launcher (see bootstrap.bash for why).
