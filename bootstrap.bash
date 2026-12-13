@@ -765,7 +765,8 @@ exec flatpak run $app \"\$@\""
 # mimeapps.list (config/mimeapps.list) names zen-browser.desktop, the launcher
 # Fedora's COPR build ships. ::guru's zen-bin installs /usr/bin/zen with a
 # launcher under another name, so give Gentoo a zen-browser.desktop of its own
-# for the default-browser associations to resolve to.
+# for the default-browser associations to resolve to. NoDisplay keeps it out
+# of fuzzel and app menus, where the package's own zen-zen-bin.desktop shows.
 setup-kyle-zen-desktop() {
   is-gentoo || return 0
   local file="$HOME/.local/share/applications/zen-browser.desktop"
@@ -777,7 +778,8 @@ Icon=zen
 Terminal=false
 StartupWMClass=zen
 Categories=Network;WebBrowser;
-MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;"
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+NoDisplay=true"
 
   if ! command -v zen > /dev/null 2>&1; then
     skip "Zen launcher (zen-bin not installed yet)"
@@ -787,7 +789,11 @@ MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/
     skip "Zen launcher (up to date)"
     return
   fi
-  substep "Writing the zen-browser.desktop launcher..."
+  if [[ -e "$file" ]]; then
+    substep "Updating the zen-browser.desktop launcher..."
+  else
+    substep "Writing the zen-browser.desktop launcher..."
+  fi
   mkdir -p "$(dirname "$file")" && printf '%s\n' "$wanted" > "$file" \
     || bootstrap_error "Failed to write $file"
 }
