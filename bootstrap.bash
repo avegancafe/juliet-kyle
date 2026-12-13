@@ -1,6 +1,10 @@
 # Sourced by juliet-bootstrap after this extension loads. extension-setup runs
 # last, as the `extension` category (juliet-bootstrap --enable=extension).
 
+# is-gentoo joined Juliet's stable helpers with Gentoo support; define it when
+# running under an older Juliet that predates it.
+declare -F is-gentoo > /dev/null || is-gentoo() { [ -f /etc/gentoo-release ]; }
+
 extension-setup() {
   setup-kyle-hey
   setup-kyle-plugin-skills
@@ -9,10 +13,13 @@ extension-setup() {
   setup-kyle-flipper-udev
   setup-kyle-zen-profile
   setup-kyle-1password-browsers
+  setup-kyle-1password-group
   setup-kyle-undms
   setup-kyle-coredump-limits
   setup-kyle-crash-purge
   setup-kyle-duet-webapp
+  setup-kyle-steam-flatpak
+  setup-kyle-zen-desktop
   setup-kyle-orb
 }
 
@@ -36,7 +43,7 @@ setup-kyle-hey() {
   # macOS installs hey from the Brewfile; Fedora has no repo for it, so the
   # vendor installer supplies a checksum- and signature-verified binary (the
   # same shape as setup-poetry).
-  if [[ -z "$hey_bin" ]] && is-fedora; then
+  if [[ -z "$hey_bin" ]] && ! is-macos; then
     spin "Installing hey CLI..." sh -c 'curl -fsSL https://hey.com/install-cli | bash' \
       || bootstrap_error "Failed to install hey" \
         "Retry manually: curl -fsSL https://hey.com/install-cli | bash"
@@ -66,12 +73,12 @@ setup-kyle-hey() {
     fish) completion_file="$HOME/.config/fish/completions/hey.fish" ;;
     bash) completion_file="$HOME/.local/share/bash-completion/completions/hey" ;;
   esac
-  if is-fedora && [[ -n "$completion_file" ]] \
+  if ! is-macos && [[ -n "$completion_file" ]] \
     && [[ -f "$completion_file" ]] \
     && cmp -s <("$hey_bin" shell-completion generate "$(basename "$SHELL")" 2> /dev/null) \
       <(grep -v '^# managed by hey-cli' "$completion_file"); then
     skip "hey shell completions (up to date)"
-  elif is-fedora; then
+  elif ! is-macos; then
     spin "Installing hey shell completions..." "$hey_bin" shell-completion install \
       || bootstrap_error "Failed to install hey shell completions" \
         "Run manually: hey shell-completion install"
@@ -379,7 +386,7 @@ setup-kyle-sol-fork() {
 # macOS needs nothing. Reloading + triggering applies it to a plugged-in
 # Flipper; a replug also works.
 setup-kyle-flipper-udev() {
-  is-fedora || return 0
+  is-macos && return 0
 
   local src="$EXTENSION_DIR/etc/udev/42-flipperzero.rules"
   local dest=/etc/udev/rules.d/42-flipperzero.rules
@@ -441,7 +448,7 @@ setup-kyle-zen-profile() {
 # one, so it goes in this allowlist. 1Password wants the file owned by root,
 # and checks it each time a browser connects (no restart needed).
 setup-kyle-1password-browsers() {
-  is-fedora || return 0
+  is-macos && return 0
 
   local src="$EXTENSION_DIR/etc/1password/custom_allowed_browsers"
   local dest=/etc/1password/custom_allowed_browsers
@@ -458,6 +465,34 @@ setup-kyle-1password-browsers() {
     return
   fi
   notice "Restart Zen if its 1Password extension still asks for your password"
+}
+
+# ::guru's 1password ebuild gates browser integration, CLI unlock (`op`
+# through the app) and the SSH agent on the onepassword group: its polkit
+# policy names that group as owner, and 1Password-BrowserSupport is setgid
+# to it. Fedora's RPM writes your user into the policy itself, so this is
+# Gentoo-only. The unlock prompt is polkit auth_self (your own password,
+# through Juliet's polkit agent), not an admin action, so the wheel rule
+# doesn't come into it.
+setup-kyle-1password-group() {
+  is-gentoo || return 0
+  local user
+  user=$(id -un)
+  if ! getent group onepassword > /dev/null; then
+    skip "1Password group (1Password not installed yet)"
+    return
+  fi
+  if id -nG "$user" | tr ' ' '\n' | grep -qx onepassword; then
+    skip "1Password group (already a member)"
+    return
+  fi
+  substep "Adding $user to the onepassword group..."
+  if ! sudo usermod -aG onepassword "$user"; then
+    bootstrap_error "Failed to add $user to the onepassword group" \
+      "Run: sudo usermod -aG onepassword $user"
+    return
+  fi
+  notice "Log out and back in so 1Password's browser integration and CLI unlock see the new group"
 }
 
 # DankMaterialShell (dms) was this machine's niri shell before noctalia, and it
@@ -515,7 +550,7 @@ setup-kyle-undms() {
 # noticing; the stock default (10% of the filesystem) is far too generous to
 # act as a warning sign. The caps are in etc/coredump/kyle.conf.
 setup-kyle-coredump-limits() {
-  is-fedora || return 0
+  is-macos && return 0
 
   local src="$EXTENSION_DIR/etc/coredump/kyle.conf"
   local dest=/etc/systemd/coredump.conf.d/kyle.conf
@@ -547,7 +582,7 @@ KYLE_CRASH_RETENTION_DAYS=7
 # left 45 stale reports there. A retention window rather than a one-shot wipe,
 # so it stays idempotent.
 setup-kyle-crash-purge() {
-  is-fedora || return 0
+  is-macos && return 0
 
   local stale=0 cores=0
   if [[ -d /var/spool/abrt ]]; then
@@ -588,7 +623,7 @@ setup-kyle-crash-purge() {
 # launcher in the folder the portal would have written to, which is also
 # where GNOME Web looks for it. Sign in to claude.ai once in the new window.
 setup-kyle-duet-webapp() {
-  is-fedora || return 0
+  is-macos && return 0
 
   local id=org.gnome.Epiphany.WebApp_claudeduet
   local profile="$HOME/.var/app/org.gnome.Epiphany/data/$id"
@@ -715,4 +750,79 @@ setup-kyle-orb() {
   else
     skip "Claude Orb hook plugin (up to date)"
   fi
+}
+
+# Steam on Gentoo comes from Flathub, not steam-overlay's steam-launcher. The
+# launcher is a 32-bit client, so the ebuild needs abi_x86_32 on roughly sixty
+# libraries (mesa, llvm, gtk, pipewire, ...), and each of those then builds
+# from source instead of coming from the binhost. Fedora keeps the DNFfile's
+# steam (RPM Fusion). The `steam` shim keeps niri-extension.kdl's autostart and
+# muscle memory working on both.
+setup-kyle-steam-flatpak() {
+  is-gentoo || return 0
+  local app=com.valvesoftware.Steam shim="$HOME/.local/bin/steam"
+  local wanted="#!/bin/sh
+# Written by juliet-kyle (setup-kyle-steam-flatpak): Steam is a Flatpak on Gentoo.
+exec flatpak run $app \"\$@\""
+
+  if ! command -v flatpak > /dev/null 2>&1; then
+    warn "flatpak not found — skipping Steam. Run: juliet-bootstrap --enable=packages"
+    return
+  fi
+  if flatpak info "$app" > /dev/null 2>&1 && [[ "$(cat "$shim" 2> /dev/null)" == "$wanted" ]]; then
+    skip "Steam Flatpak (installed)"
+    return
+  fi
+  # Through sudo, like Juliet's setup-flatpak on Gentoo: polkit's prompt would
+  # be hidden under the spinner, and over SSH there's no agent to answer it.
+  if ! flatpak info "$app" > /dev/null 2>&1; then
+    if ! sudo -v; then
+      bootstrap_error "sudo not authenticated — Steam not installed" \
+        "Re-run: juliet-bootstrap --enable=extension"
+      return
+    fi
+    spin "Installing Steam (Flatpak)..." sudo -n flatpak install -y flathub "$app" \
+      || { bootstrap_error "Failed to install the Steam Flatpak" \
+        "Retry manually: sudo flatpak install flathub $app"; return; }
+  fi
+  mkdir -p "$(dirname "$shim")" \
+    && printf '%s\n' "$wanted" > "$shim" \
+    && chmod 755 "$shim" \
+    || bootstrap_error "Failed to write $shim"
+}
+
+# mimeapps.list (config/mimeapps.list) names zen-browser.desktop, the launcher
+# Fedora's COPR build ships. ::guru's zen-bin installs /usr/bin/zen with a
+# launcher under another name, so give Gentoo a zen-browser.desktop of its own
+# for the default-browser associations to resolve to. NoDisplay keeps it out
+# of fuzzel and app menus, where the package's own zen-zen-bin.desktop shows.
+setup-kyle-zen-desktop() {
+  is-gentoo || return 0
+  local file="$HOME/.local/share/applications/zen-browser.desktop"
+  local wanted="[Desktop Entry]
+Type=Application
+Name=Zen Browser
+Exec=zen %u
+Icon=zen
+Terminal=false
+StartupWMClass=zen
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+NoDisplay=true"
+
+  if ! command -v zen > /dev/null 2>&1; then
+    skip "Zen launcher (zen-bin not installed yet)"
+    return
+  fi
+  if [[ "$(cat "$file" 2> /dev/null)" == "$wanted" ]]; then
+    skip "Zen launcher (up to date)"
+    return
+  fi
+  if [[ -e "$file" ]]; then
+    substep "Updating the zen-browser.desktop launcher..."
+  else
+    substep "Writing the zen-browser.desktop launcher..."
+  fi
+  mkdir -p "$(dirname "$file")" && printf '%s\n' "$wanted" > "$file" \
+    || bootstrap_error "Failed to write $file"
 }
