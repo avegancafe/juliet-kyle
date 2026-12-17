@@ -17,3 +17,7 @@ gui-apps/1password ~amd64
 
 # Steam isn't here: setup-kyle-steam-flatpak installs the Flathub build on
 # Gentoo instead of steam-overlay's steam-launcher (see bootstrap.bash for why).
+# A Flatpak can't ship udev rules, so Valve's steam-devices rules come from
+# here: without them /dev/hidraw* and /dev/uinput stay root-only and Steam
+# Input can't read controllers (Fedora's steam package pulls in steam-devices).
+games-util/game-device-udev-rules ~amd64
